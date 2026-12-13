@@ -1,0 +1,119 @@
+openapi: 3.0.3
+info:
+  title: Yanki API
+  version: 1.0.0
+  description: Monedero móvil. No requiere ser cliente del banco; se comunica con otros servicios solo por Kafka.
+servers:
+  - url: http://localhost:8080
+paths:
+  /api/v1/yanki/wallets:
+    get:
+      summary: Listar monederos
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/WalletResponse'}}}}}
+    post:
+      summary: Crear monedero (documento, celular, IMEI y correo)
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/WalletRequest'}}}}
+      responses:
+        '201': {description: Creado, content: {application/json: {schema: {$ref: '#/components/schemas/WalletResponse'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+  /api/v1/yanki/wallets/{phone}:
+    parameters: [{$ref: '#/components/parameters/Phone'}]
+    get:
+      summary: Obtener monedero
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/WalletResponse'}}}}
+        '404': {$ref: '#/components/responses/Error'}
+    put:
+      summary: Actualizar IMEI / correo
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/WalletUpdateRequest'}}}}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/WalletResponse'}}}}
+    delete:
+      summary: Eliminar monedero sin saldo
+      responses:
+        '204': {description: Eliminado}
+        '422': {$ref: '#/components/responses/Error'}
+  /api/v1/yanki/wallets/{phone}/debit-card:
+    post:
+      summary: Vincular tarjeta de débito (queda PENDING hasta que responda debit-card-service)
+      parameters: [{$ref: '#/components/parameters/Phone'}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [cardNumber], properties: {cardNumber: {type: string}}}}}}
+      responses:
+        '202': {description: Solicitud aceptada, content: {application/json: {schema: {$ref: '#/components/schemas/WalletResponse'}}}}
+  /api/v1/yanki/wallets/{phone}/payments:
+    get:
+      summary: Pagos enviados y recibidos
+      parameters: [{$ref: '#/components/parameters/Phone'}]
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/YankiPaymentResponse'}}}}}
+  /api/v1/yanki/payments:
+    post:
+      summary: Enviar pago con números de celular
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/YankiPaymentRequest'}}}}
+      responses:
+        '202': {description: COMPLETED/REJECTED inmediato, o PENDING si interviene una cuenta vinculada, content: {application/json: {schema: {$ref: '#/components/schemas/YankiPaymentResponse'}}}}
+  /api/v1/yanki/payments/{id}:
+    get:
+      summary: Consultar estado de un pago
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/YankiPaymentResponse'}}}}
+components:
+  parameters:
+    Phone: {name: phone, in: path, required: true, schema: {type: string, example: '987654321'}}
+  responses:
+    Error: {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
+  schemas:
+    WalletRequest:
+      type: object
+      required: [documentType, documentNumber, phoneNumber, imei, email]
+      properties:
+        documentType: {type: string, enum: [DNI, CEX, PASSPORT]}
+        documentNumber: {type: string}
+        phoneNumber: {type: string, pattern: '^9\d{8}$'}
+        imei: {type: string, pattern: '^\d{15}$'}
+        email: {type: string, format: email}
+    WalletUpdateRequest:
+      type: object
+      properties:
+        imei: {type: string}
+        email: {type: string, format: email}
+    WalletResponse:
+      type: object
+      properties:
+        id: {type: string}
+        documentType: {type: string}
+        documentNumber: {type: string}
+        phoneNumber: {type: string}
+        email: {type: string}
+        balance: {type: number}
+        linkStatus: {type: string, enum: [NONE, PENDING, LINKED]}
+        linkedCardNumber: {type: string}
+        createdAt: {type: string, format: date-time}
+    YankiPaymentRequest:
+      type: object
+      required: [fromPhone, toPhone, amount]
+      properties:
+        fromPhone: {type: string}
+        toPhone: {type: string}
+        amount: {type: number, minimum: 0.01}
+    YankiPaymentResponse:
+      type: object
+      properties:
+        id: {type: string}
+        fromPhone: {type: string}
+        toPhone: {type: string}
+        amount: {type: number}
+        status: {type: string, enum: [PENDING, COMPLETED, REJECTED]}
+        reason: {type: string}
+        createdAt: {type: string, format: date-time}
+    ErrorResponse:
+      type: object
+      properties:
+        timestamp: {type: string, format: date-time}
+        status: {type: integer}
+        error: {type: string}
+        message: {type: string}
+        path: {type: string}
